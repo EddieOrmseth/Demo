@@ -90,7 +90,7 @@ if (ENVIRONMENT_IS_NODE) {
 
 // --pre-jses are emitted after the Module integration code, so that they can
 // refer to Module (if they choose; they can also define Module)
-// include: /home/eddie/programming/2DGameEngine/config/wasm/jspi_fix.js
+// include: /home/eddie/programming/GameEngine2D/config/wasm/jspi_fix.js
 // Emscripten's JSPI preamble wraps all `invoke_*` C++ exception trampolines in
 // `new WebAssembly.Suspending(...)`. However, `invoke_*` functions are synchronous
 // JS trampolines that never return a Promise, and wrapping them in
@@ -105,7 +105,7 @@ if (typeof WebAssembly !== 'undefined' && WebAssembly.Suspending) {
     return new _OrigSuspending(fn);
   };
 }
-// end include: /home/eddie/programming/2DGameEngine/config/wasm/jspi_fix.js
+// end include: /home/eddie/programming/GameEngine2D/config/wasm/jspi_fix.js
 
 
 var arguments_ = [];
@@ -379,19 +379,9 @@ function checkStackCookie() {
 // end include: runtime_stack_check.js
 // include: runtime_exceptions.js
 // Base Emscripten EH error class
-class EmscriptenEH extends Error {}
+class EmscriptenEH {}
 
 class EmscriptenSjLj extends EmscriptenEH {}
-
-class CppException extends EmscriptenEH {
-  constructor(excPtr) {
-    super(excPtr);
-    this.excPtr = excPtr;
-    const excInfo = getExceptionMessage(this);
-    this.name = excInfo[0];
-    this.message = excInfo[1];
-  }
-}
 
 // end include: runtime_exceptions.js
 // include: runtime_debug.js
@@ -1798,8 +1788,6 @@ async function createWasm() {
 
   
   
-  
-  var exceptionLast = null;
   var ___cxa_end_catch = () => {
       // Clear state flag.
       _setThrew(0, 0);
@@ -1808,10 +1796,31 @@ async function createWasm() {
       var info = exceptionCaught.pop();
   
       ___cxa_decrement_exception_refcount(info.excPtr);
-      exceptionLast = null; // XXX in decRef?
     };
 
+  var findMatchingCatch = (args) => {
+      setTempRet0(0);
+      return 0;
+    };
+  var ___cxa_find_matching_catch_2 = () => findMatchingCatch([]);
+
+  var ___cxa_find_matching_catch_3 = (arg0) => findMatchingCatch([arg0]);
+
+  var ___cxa_find_matching_catch_6 = (arg0,arg1,arg2,arg3) => findMatchingCatch([arg0,arg1,arg2,arg3]);
+
   
+  var ___cxa_rethrow = () => {
+      if (!exceptionCaught.length) {
+        abort('no exception to throw');
+      }
+      var info = exceptionCaught.at(-1);
+      var ptr = info.excPtr;
+      info.set_rethrown(true);
+      info.set_caught(false);
+      uncaughtExceptionCount++;
+      assert(false, 'Exception thrown, but exception catching is not enabled. Compile with -sNO_DISABLE_EXCEPTION_CATCHING or -sEXCEPTION_CATCHING_ALLOWED=[..] to catch.');
+    };
+
   class ExceptionInfo {
       // excPtr - Thrown object pointer to wrap. Metadata pointer is calculated from it.
       constructor(excPtr) {
@@ -1869,108 +1878,13 @@ async function createWasm() {
       }
     }
   
-  
-  var setTempRet0 = (val) => __emscripten_tempret_set(val);
-  var findMatchingCatch = (args) => {
-      var thrown = exceptionLast?.excPtr;
-      if (!thrown) {
-        // just pass through the null ptr
-        setTempRet0(0);
-        return 0;
-      }
-      var info = new ExceptionInfo(thrown);
-      info.set_adjusted_ptr(thrown);
-      var thrownType = info.get_type();
-      if (!thrownType) {
-        // just pass through the thrown ptr
-        setTempRet0(0);
-        return thrown;
-      }
-  
-      // can_catch receives a **, add indirection
-      // The different catch blocks are denoted by different types.
-      // Due to inheritance, those types may not precisely match the
-      // type of the thrown object. Find one which matches, and
-      // return the type of the catch block which should be called.
-      for (var caughtType of args) {
-        if (caughtType === 0 || caughtType === thrownType) {
-          // Catch all clause matched or exactly the same type is caught
-          break;
-        }
-        var adjusted_ptr_addr = info.ptr + 16;
-        if (___cxa_can_catch(caughtType, thrownType, adjusted_ptr_addr)) {
-          setTempRet0(caughtType);
-          return thrown;
-        }
-      }
-      setTempRet0(thrownType);
-      return thrown;
-    };
-  var ___cxa_find_matching_catch_2 = () => findMatchingCatch([]);
-
-  var ___cxa_find_matching_catch_3 = (arg0) => findMatchingCatch([arg0]);
-
-  var ___cxa_find_matching_catch_6 = (arg0,arg1,arg2,arg3) => findMatchingCatch([arg0,arg1,arg2,arg3]);
-
-  
-  
-  
-  var ___cxa_rethrow = () => {
-      if (!exceptionCaught.length) {
-        abort('no exception to throw');
-      }
-      var info = exceptionCaught.at(-1);
-      var ptr = info.excPtr;
-      info.set_rethrown(true);
-      info.set_caught(false);
-      uncaughtExceptionCount++;
-      ___cxa_increment_exception_refcount(ptr);
-      exceptionLast = new CppException(ptr);
-      throw exceptionLast;
-    };
-
-  
-  
-  
-  
-  
-  
-  
-  
-  
-  var getExceptionMessageCommon = (ptr) => {
-      var sp = stackSave();
-      var type_addr_addr = stackAlloc(4);
-      var message_addr_addr = stackAlloc(4);
-      ___get_exception_message(ptr, type_addr_addr, message_addr_addr);
-      var type_addr = HEAPU32[((type_addr_addr)>>2)];
-      var message_addr = HEAPU32[((message_addr_addr)>>2)];
-      var type = UTF8ToString(type_addr);
-      _free(type_addr);
-      var message;
-      if (message_addr) {
-        message = UTF8ToString(message_addr);
-        _free(message_addr);
-      }
-      stackRestore(sp);
-      return [type, message];
-    };
-  var getExceptionMessage = (exn) => getExceptionMessageCommon(exn.excPtr);
-  
-  var decrementExceptionRefcount = (exn) => ___cxa_decrement_exception_refcount(exn.excPtr);
-  
-  var incrementExceptionRefcount = (exn) => ___cxa_increment_exception_refcount(exn.excPtr);
   var ___cxa_throw = (ptr, type, destructor) => {
       var info = new ExceptionInfo(ptr);
       // Initialize ExceptionInfo content after it was allocated in __cxa_allocate_exception.
       info.init(type, destructor);
-      ___cxa_increment_exception_refcount(ptr);
-      exceptionLast = new CppException(ptr);
       uncaughtExceptionCount++;
-      throw exceptionLast;
+      assert(false, 'Exception thrown, but exception catching is not enabled. Compile with -sNO_DISABLE_EXCEPTION_CATCHING or -sEXCEPTION_CATCHING_ALLOWED=[..] to catch.');
     };
-
-  var ___cxa_uncaught_exceptions = () => uncaughtExceptionCount;
 
   
   
@@ -2030,10 +1944,7 @@ async function createWasm() {
     };
 
   var ___resumeException = (ptr) => {
-      if (!exceptionLast) {
-        exceptionLast = new CppException(ptr);
-      }
-      throw exceptionLast;
+      assert(false, 'Exception thrown, but exception catching is not enabled. Compile with -sNO_DISABLE_EXCEPTION_CATCHING or -sEXCEPTION_CATCHING_ALLOWED=[..] to catch.');
     };
 
   var syscallGetVarargI = () => {
@@ -5177,6 +5088,10 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
       }
     };
 
+  var __emscripten_throw_longjmp = () => {
+      throw new EmscriptenSjLj;
+    };
+
   var isLeapYear = (year) => year%4 === 0 && (year%100 !== 0 || year%400 === 0);
   
   var MONTH_DAYS_LEAP_CUMULATIVE = [0,31,60,91,121,152,182,213,244,274,305,335];
@@ -6213,11 +6128,139 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   }
   
 
+  /** @type {Object} */
+  var specialHTMLTargets = [0, globalThis.document ?? 0, globalThis.window ?? 0];
+  
+  
+  
+  function _emglfw3c_init(context, scale, scaleChangeCallback, windowResizeCallback, keyboardCallback, clipboardCallback, requestFullscreen, errorHandler) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(17, 0, 1, context, scale, scaleChangeCallback, windowResizeCallback, keyboardCallback, clipboardCallback, requestFullscreen, errorHandler);
+  
+      // For backward compatibility with emscripten, defaults to getting the canvas from Module
+      specialHTMLTargets["Module['canvas']"] = Module.canvas;
+      specialHTMLTargets["window"] = window;
+  
+      GLFW3.fWindowContexts = {};
+      GLFW3.fCustomCursors = {};
+      GLFW3.fCSSValues = new Map();
+      GLFW3.fScaleChangeCallback = scaleChangeCallback;
+      GLFW3.fWindowResizeCallback = windowResizeCallback;
+      GLFW3.fKeyboardCallback = keyboardCallback;
+      GLFW3.fClipboardCallback = clipboardCallback;
+      GLFW3.fRequestFullscreen = requestFullscreen;
+      GLFW3.fErrorHandler = errorHandler;
+      GLFW3.fContext = context;
+  
+      // handle scale change
+      GLFW3.registerScaleChange(scale);
+  
+      GLFW3.fDestructors.push(() => {
+        if(GLFW3.fScaleMQL) {
+          GLFW3.fScaleMQL.removeEventListener('change', GLFW3.onScaleChange);
+        }
+      });
+  
+      // handle mouse
+      document.addEventListener('mouseup', GLFW3.onMouseEvent);
+      GLFW3.fDestructors.push(() => { document.removeEventListener('mouseup', GLFW3.onMouseEvent); });
+      document.addEventListener('mousedown', GLFW3.onMouseEvent);
+      GLFW3.fDestructors.push(() => { document.removeEventListener('mousedown', GLFW3.onMouseEvent); });
+  
+      // handle keyboard
+      document.addEventListener('keydown', GLFW3.onKeyboardEvent);
+      GLFW3.fDestructors.push(() => { document.removeEventListener('keydown', GLFW3.onKeyboardEvent); });
+      document.addEventListener('keyup', GLFW3.onKeyboardEvent);
+      GLFW3.fDestructors.push(() => { document.removeEventListener('keyup', GLFW3.onKeyboardEvent); });
+  
+      // handle clipboard
+      document.addEventListener('cut', GLFW3.onCutOrCopy);
+      GLFW3.fDestructors.push(() => { document.removeEventListener('cut', GLFW3.onCutOrCopy); });
+      document.addEventListener('copy', GLFW3.onCutOrCopy);
+      GLFW3.fDestructors.push(() => { document.removeEventListener('copy', GLFW3.onCutOrCopy); });
+      document.addEventListener('paste', GLFW3.onPaste);
+      GLFW3.fDestructors.push(() => { document.removeEventListener('paste', GLFW3.onPaste); });
+    
+  }
+  
+
+  
+  
+  function _emglfw3c_is_any_element_focused() {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(18, 0, 1);
+  
+      return GLFW3.isAnyElementFocused();
+    
+  }
+  
+
+  
+  
+  function _emglfw3c_is_runtime_platform_apple() {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(19, 0, 1);
+  
+      return navigator.platform.indexOf("Mac") === 0 || navigator.platform === "iPhone";
+    
+  }
+  
+
+  
+  
+  
+  var _emglfw3c_set_clipboard_string = 
+  function(content) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(20, 0, 1, content);
+  
+      content = content ? UTF8ToString(content): '';
+      const errorHandler = (err) => {
+        if(GLFW3.fClipboardCallback) {
+          const errorString = stringToNewUTF8(`${err}`);
+          getWasmTableEntry(GLFW3.fClipboardCallback)(GLFW3.fContext, null, errorString);
+          _free(errorString);
+        } else {
+          GLFW3.onError('GLFW_PLATFORM_ERROR', `Cannot set clipboard string [${err}]`);
+        }
+      };
+      if(navigator.clipboard) {
+        GLFW3.deferAction(() => {
+          navigator.clipboard.writeText(content)
+            .then(() => {
+              if(GLFW3.fClipboardCallback) {
+                const string = stringToNewUTF8(content);
+                getWasmTableEntry(GLFW3.fClipboardCallback)(GLFW3.fContext, string, null);
+                _free(string);
+              }
+            })
+            .catch(errorHandler);
+        });
+      } else {
+        errorHandler('Missing navigator.clipboard');
+      }
+    
+  }
+  ;
+
+  
+  
+  
+  function _emglfw3c_set_title(title) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(21, 0, 1, title);
+  
+      if(title)
+        document.title = UTF8ToString(title);
+    
+  }
+  
+
   
   
   function _emglfw3w_change_focus(glfwWindow, isFocussed) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(17, 0, 1, glfwWindow, isFocussed);
+    return proxyToMainThread(22, 0, 1, glfwWindow, isFocussed);
   
       const canvas = GLFW3.fWindowContexts[glfwWindow].canvas;
       if(isFocussed) { canvas.focus(); } else { canvas.blur(); }
@@ -6229,7 +6272,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _emglfw3w_destroy(glfwWindow) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(18, 0, 1, glfwWindow);
+    return proxyToMainThread(23, 0, 1, glfwWindow);
   
       if(GLFW3.fWindowContexts)
       {
@@ -6259,9 +6302,116 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
 
   
   
+  function _emglfw3w_get_computed_opacity(glfwWindow) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(24, 0, 1, glfwWindow);
+  
+      return GLFW3.fWindowContexts[glfwWindow].getComputedCSSValue("opacity");
+    
+  }
+  
+
+  
+  
+  function _emglfw3w_get_computed_visibility(glfwWindow) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(25, 0, 1, glfwWindow);
+  
+      return GLFW3.fWindowContexts[glfwWindow].getComputedCSSValue("display") !== "none";
+    
+  }
+  
+
+  
+  
+  function _emglfw3w_get_position(glfwWindow, x, y) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(26, 0, 1, glfwWindow, x, y);
+  
+      const canvas = GLFW3.fWindowContexts[glfwWindow].canvas;
+      const rect = getBoundingClientRect(canvas);
+      HEAP32[((x)>>2)] = rect.x;
+      HEAP32[((y)>>2)] = rect.y;
+    
+  }
+  
+
+  var maybeCStringToJsString = (cString) => {
+      // "cString > 2" checks if the input is a number, and isn't of the special
+      // values we accept here, EMSCRIPTEN_EVENT_TARGET_* (which map to 0, 1, 2).
+      // In other words, if cString > 2 then it's a pointer to a valid place in
+      // memory, and points to a C string.
+      return cString > 2 ? UTF8ToString(cString) : cString;
+    };
+  
+  var findEventTarget = (target) => {
+      target = maybeCStringToJsString(target);
+      var domElement = specialHTMLTargets[target] || globalThis.document?.querySelector(target);
+      return domElement;
+    };
+  
+  
+  
+  
+  function _emglfw3w_init(glfwWindow, canvasSelector) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(27, 0, 1, glfwWindow, canvasSelector);
+  
+      canvasSelector = UTF8ToString(canvasSelector);
+  
+      const canvas =  findEventTarget(canvasSelector);
+  
+      if(!canvas)
+        return -4;
+  
+      // check for duplicate
+      if(GLFW3.findContextByCanvas(canvas)) {
+        return -3;
+      }
+  
+      var canvasCtx = {};
+      canvasCtx.glfwWindow = glfwWindow;
+      canvasCtx.selector = canvasSelector;
+      canvasCtx.canvas = canvas;
+      canvasCtx.originalSize = { width: canvas.width, height: canvas.height};
+  
+      canvasCtx.restoreCSSValue = (name) => { GLFW3.restoreCSSValues(canvas, name); };
+      canvasCtx.restoreCSSValues = () => { GLFW3.restoreCSSValues(canvas); };
+      canvasCtx.setCSSValue = (name, value) => { GLFW3.setCSSValue(canvas, name, value); };
+      canvasCtx.getComputedCSSValue = (name) => {
+        return window.getComputedStyle(canvas).getPropertyValue(name);
+      };
+  
+      // this is to make sure that glfwSetWindowFocusCallback works
+      // see https://github.com/pongasoft/emscripten-glfw/issues/29
+      if(!canvas.hasAttribute('tabindex')) {
+        canvas.setAttribute('tabindex', '-1');
+      }
+  
+      GLFW3.fWindowContexts[canvasCtx.glfwWindow] = canvasCtx;
+      return 0;
+    
+  }
+  
+
+  
+  
+  function _emglfw3w_on_created(glfwWindow) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(28, 0, 1, glfwWindow);
+  
+      if(Module.glfwOnWindowCreated) {
+        Module.glfwOnWindowCreated(glfwWindow, GLFW3.fWindowContexts[glfwWindow].selector);
+      }
+    
+  }
+  
+
+  
+  
   function _emglfw3w_set_size(glfwWindow, width, height, fbWidth, fbHeight) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(19, 0, 1, glfwWindow, width, height, fbWidth, fbHeight);
+    return proxyToMainThread(29, 0, 1, glfwWindow, width, height, fbWidth, fbHeight);
   
       const ctx = GLFW3.fWindowContexts[glfwWindow];
       const canvas = ctx.canvas;
@@ -6284,13 +6434,28 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _emglfw3w_set_standard_cursor(glfwWindow, cursor) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(20, 0, 1, glfwWindow, cursor);
+    return proxyToMainThread(30, 0, 1, glfwWindow, cursor);
   
       const ctx = GLFW3.fWindowContexts[glfwWindow];
       if(cursor)
         ctx.setCSSValue("cursor", UTF8ToString(cursor));
       else
         ctx.restoreCSSValue("cursor");
+    
+  }
+  
+
+  
+  
+  function _emglfw3w_set_visibility(glfwWindow, visible) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(31, 0, 1, glfwWindow, visible);
+  
+      const ctx = GLFW3.fWindowContexts[glfwWindow];
+      if(!visible)
+        ctx.setCSSValue("display", "none");
+      else
+        ctx.restoreCSSValue("display");
     
   }
   
@@ -6325,6 +6490,16 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
       }
     }
   }
+
+  
+  function _emscripten_get_device_pixel_ratio() {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(32, 0, 1);
+  
+      return globalThis.devicePixelRatio ?? 1.0;
+    
+  }
+  
 
   var getHeapMax = () =>
       HEAPU8.length;
@@ -6491,26 +6666,11 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
       },
   };
   
-  var maybeCStringToJsString = (cString) => {
-      // "cString > 2" checks if the input is a number, and isn't of the special
-      // values we accept here, EMSCRIPTEN_EVENT_TARGET_* (which map to 0, 1, 2).
-      // In other words, if cString > 2 then it's a pointer to a valid place in
-      // memory, and points to a C string.
-      return cString > 2 ? UTF8ToString(cString) : cString;
-    };
-  
-  /** @type {Object} */
-  var specialHTMLTargets = [0, globalThis.document ?? 0, globalThis.window ?? 0];
-  var findEventTarget = (target) => {
-      target = maybeCStringToJsString(target);
-      var domElement = specialHTMLTargets[target] || globalThis.document?.querySelector(target);
-      return domElement;
-    };
   
   
   function _emscripten_html5_remove_event_listener(target, userData, eventTypeId, callback) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(21, 0, 1, target, userData, eventTypeId, callback);
+    return proxyToMainThread(33, 0, 1, target, userData, eventTypeId, callback);
   
       var eventHandler = {
         target: findEventTarget(target),
@@ -6611,6 +6771,362 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
       return _emscripten_pc_get_function.ret;
     };
 
+  
+  
+  var findCanvasEventTarget = findEventTarget;
+  var getCanvasSizeCallingThread = (target, width, height) => {
+      var canvas = findCanvasEventTarget(target);
+      if (!canvas) return -4;
+  
+      if (!canvas.controlTransferredOffscreen) {
+        HEAP32[((width)>>2)] = canvas.width;
+        HEAP32[((height)>>2)] = canvas.height;
+      } else {
+        return -4;
+      }
+      return 0;
+    };
+  
+  
+  
+  function getCanvasSizeMainThread(target, width, height) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(35, 0, 1, target, width, height);
+  return getCanvasSizeCallingThread(target, width, height)
+  }
+  
+  
+  var _emscripten_get_canvas_element_size = (target, width, height) => {
+      var canvas = findCanvasEventTarget(target);
+      if (canvas) {
+        return getCanvasSizeCallingThread(target, width, height);
+      }
+      return getCanvasSizeMainThread(target, width, height);
+    };
+  
+  
+  
+  
+  
+  var stringToUTF8OnStack = (str) => {
+      var size = lengthBytesUTF8(str) + 1;
+      var ret = stackAlloc(size);
+      stringToUTF8(str, ret, size);
+      return ret;
+    };
+  var getCanvasElementSize = (target) => {
+      var sp = stackSave();
+      var w = stackAlloc(8);
+      var h = w + 4;
+  
+      var targetInt = stringToUTF8OnStack(target.id);
+      var ret = _emscripten_get_canvas_element_size(targetInt, w, h);
+      var size = [HEAP32[((w)>>2)], HEAP32[((h)>>2)]];
+      stackRestore(sp);
+      return size;
+    };
+  
+  var setCanvasElementSizeCallingThread = (target, width, height) => {
+      var canvas = findCanvasEventTarget(target);
+      if (!canvas) return -4;
+  
+      if (!canvas.controlTransferredOffscreen) {
+        var autoResizeViewport = false;
+        if (canvas.GLctxObject?.GLctx) {
+          var prevViewport = canvas.GLctxObject.GLctx.getParameter(0xBA2 /* GL_VIEWPORT */);
+          // TODO: Perhaps autoResizeViewport should only be true if FBO 0 is currently active?
+          autoResizeViewport = (prevViewport[0] === 0 && prevViewport[1] === 0 && prevViewport[2] === canvas.width && prevViewport[3] === canvas.height);
+        }
+        canvas.width = width;
+        canvas.height = height;
+        if (autoResizeViewport) {
+          // TODO: Add -sCANVAS_RESIZE_SETS_GL_VIEWPORT=0/1 option (default=1). This is commonly done and several graphics engines depend on this,
+          // but this can be quite disruptive.
+          canvas.GLctxObject.GLctx.viewport(0, 0, width, height);
+        }
+      } else {
+        return -4;
+      }
+      return 0;
+    };
+  
+  
+  
+  function setCanvasElementSizeMainThread(target, width, height) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(36, 0, 1, target, width, height);
+  return setCanvasElementSizeCallingThread(target, width, height)
+  }
+  
+  
+  var _emscripten_set_canvas_element_size = (target, width, height) => {
+      var canvas = findCanvasEventTarget(target);
+      if (canvas) {
+        return setCanvasElementSizeCallingThread(target, width, height);
+      }
+      return setCanvasElementSizeMainThread(target, width, height);
+    };
+  
+  
+  
+  var setCanvasElementSize = (target, width, height) => {
+      if (!target.controlTransferredOffscreen) {
+        target.width = width;
+        target.height = height;
+      } else {
+        // This function is being called from high-level JavaScript code instead of asm.js/Wasm,
+        // and it needs to synchronously proxy over to another thread, so marshal the string onto the heap to do the call.
+        var sp = stackSave();
+        var targetInt = stringToUTF8OnStack(target.id);
+        _emscripten_set_canvas_element_size(targetInt, width, height);
+        stackRestore(sp);
+      }
+    };
+  
+  var currentFullscreenStrategy = {
+  };
+  
+  var registerRestoreOldStyle = (canvas) => {
+      var canvasSize = getCanvasElementSize(canvas);
+      var oldWidth = canvasSize[0];
+      var oldHeight = canvasSize[1];
+      var oldCssWidth = canvas.style.width;
+      var oldCssHeight = canvas.style.height;
+      var oldBackgroundColor = canvas.style.backgroundColor; // Chrome reads color from here.
+      var oldDocumentBackgroundColor = document.body.style.backgroundColor; // IE11 reads color from here.
+      // Firefox always has black background color.
+      var oldPaddingLeft = canvas.style.paddingLeft; // Chrome, FF, Safari
+      var oldPaddingRight = canvas.style.paddingRight;
+      var oldPaddingTop = canvas.style.paddingTop;
+      var oldPaddingBottom = canvas.style.paddingBottom;
+      var oldMarginLeft = canvas.style.marginLeft; // IE11
+      var oldMarginRight = canvas.style.marginRight;
+      var oldMarginTop = canvas.style.marginTop;
+      var oldMarginBottom = canvas.style.marginBottom;
+      var oldDocumentBodyMargin = document.body.style.margin;
+      var oldDocumentOverflow = document.documentElement.style.overflow; // Chrome, Firefox
+      var oldDocumentScroll = document.body.scroll; // IE
+      var oldImageRendering = canvas.style.imageRendering;
+  
+      function restoreOldStyle() {
+        if (!getFullscreenElement()) {
+          document.removeEventListener('fullscreenchange', restoreOldStyle);
+  
+          // As of Safari 13.0.3 on macOS Catalina 10.15.1 still ships with prefixed webkitfullscreenchange. TODO: revisit this check once Safari ships unprefixed version.
+          document.removeEventListener('webkitfullscreenchange', restoreOldStyle);
+  
+          setCanvasElementSize(canvas, oldWidth, oldHeight);
+  
+          canvas.style.width = oldCssWidth;
+          canvas.style.height = oldCssHeight;
+          canvas.style.backgroundColor = oldBackgroundColor; // Chrome
+          // IE11 hack: assigning 'undefined' or an empty string to document.body.style.backgroundColor has no effect, so first assign back the default color
+          // before setting the undefined value. Setting undefined value is also important, or otherwise we would later treat that as something that the user
+          // had explicitly set so subsequent fullscreen transitions would not set background color properly.
+          if (!oldDocumentBackgroundColor) document.body.style.backgroundColor = 'white';
+          document.body.style.backgroundColor = oldDocumentBackgroundColor; // IE11
+          canvas.style.paddingLeft = oldPaddingLeft; // Chrome, FF, Safari
+          canvas.style.paddingRight = oldPaddingRight;
+          canvas.style.paddingTop = oldPaddingTop;
+          canvas.style.paddingBottom = oldPaddingBottom;
+          canvas.style.marginLeft = oldMarginLeft; // IE11
+          canvas.style.marginRight = oldMarginRight;
+          canvas.style.marginTop = oldMarginTop;
+          canvas.style.marginBottom = oldMarginBottom;
+          document.body.style.margin = oldDocumentBodyMargin;
+          document.documentElement.style.overflow = oldDocumentOverflow; // Chrome, Firefox
+          document.body.scroll = oldDocumentScroll; // IE
+          canvas.style.imageRendering = oldImageRendering;
+          if (canvas.GLctxObject) canvas.GLctxObject.GLctx.viewport(0, 0, oldWidth, oldHeight);
+  
+          if (currentFullscreenStrategy.canvasResizedCallback) {
+            if (currentFullscreenStrategy.canvasResizedCallbackTargetThread) __emscripten_run_callback_on_thread(currentFullscreenStrategy.canvasResizedCallbackTargetThread, currentFullscreenStrategy.canvasResizedCallback, 37, 0, currentFullscreenStrategy.canvasResizedCallbackUserData);
+            else
+            getWasmTableEntry(currentFullscreenStrategy.canvasResizedCallback)(37, 0, currentFullscreenStrategy.canvasResizedCallbackUserData);
+          }
+        }
+      }
+      document.addEventListener('fullscreenchange', restoreOldStyle);
+      // As of Safari 13.0.3 on macOS Catalina 10.15.1 still ships with prefixed webkitfullscreenchange. TODO: revisit this check once Safari ships unprefixed version.
+      document.addEventListener('webkitfullscreenchange', restoreOldStyle);
+      return restoreOldStyle;
+    };
+  
+  
+  var setLetterbox = (element, topBottom, leftRight) => {
+      // Cannot use margin to specify letterboxes in FF or Chrome, since those ignore margins in fullscreen mode.
+      element.style.paddingLeft = element.style.paddingRight = leftRight + 'px';
+      element.style.paddingTop = element.style.paddingBottom = topBottom + 'px';
+    };
+  
+  
+  var getBoundingClientRect = (e) => specialHTMLTargets.indexOf(e) < 0 ? e.getBoundingClientRect() : {'left':0,'top':0};
+  var JSEvents_resizeCanvasForFullscreen = (target, strategy) => {
+      var restoreOldStyle = registerRestoreOldStyle(target);
+      var cssWidth = strategy.softFullscreen ? innerWidth : screen.width;
+      var cssHeight = strategy.softFullscreen ? innerHeight : screen.height;
+      var rect = getBoundingClientRect(target);
+      var windowedCssWidth = rect.width;
+      var windowedCssHeight = rect.height;
+      var canvasSize = getCanvasElementSize(target);
+      var windowedRttWidth = canvasSize[0];
+      var windowedRttHeight = canvasSize[1];
+  
+      if (strategy.scaleMode == 3) {
+        setLetterbox(target, (cssHeight - windowedCssHeight) / 2, (cssWidth - windowedCssWidth) / 2);
+        cssWidth = windowedCssWidth;
+        cssHeight = windowedCssHeight;
+      } else if (strategy.scaleMode == 2) {
+        if (cssWidth*windowedRttHeight < windowedRttWidth*cssHeight) {
+          var desiredCssHeight = windowedRttHeight * cssWidth / windowedRttWidth;
+          setLetterbox(target, (cssHeight - desiredCssHeight) / 2, 0);
+          cssHeight = desiredCssHeight;
+        } else {
+          var desiredCssWidth = windowedRttWidth * cssHeight / windowedRttHeight;
+          setLetterbox(target, 0, (cssWidth - desiredCssWidth) / 2);
+          cssWidth = desiredCssWidth;
+        }
+      }
+  
+      // If we are adding padding, must choose a background color or otherwise Chrome will give the
+      // padding a default white color. Do it only if user has not customized their own background color.
+      target.style.backgroundColor ||= 'black';
+      // IE11 does the same, but requires the color to be set in the document body.
+      document.body.style.backgroundColor ||= 'black'; // IE11
+      // Firefox always shows black letterboxes independent of style color.
+  
+      target.style.width = cssWidth + 'px';
+      target.style.height = cssHeight + 'px';
+  
+      if (strategy.filteringMode == 1) {
+        target.style.imageRendering = 'optimizeSpeed';
+        target.style.imageRendering = '-moz-crisp-edges';
+        target.style.imageRendering = '-o-crisp-edges';
+        target.style.imageRendering = '-webkit-optimize-contrast';
+        target.style.imageRendering = 'optimize-contrast';
+        target.style.imageRendering = 'crisp-edges';
+        target.style.imageRendering = 'pixelated';
+      }
+  
+      var dpiScale = (strategy.canvasResolutionScaleMode == 2) ? devicePixelRatio : 1;
+      if (strategy.canvasResolutionScaleMode != 0) {
+        var newWidth = (cssWidth * dpiScale)|0;
+        var newHeight = (cssHeight * dpiScale)|0;
+        setCanvasElementSize(target, newWidth, newHeight);
+        if (target.GLctxObject) target.GLctxObject.GLctx.viewport(0, 0, newWidth, newHeight);
+      }
+      return restoreOldStyle;
+    };
+  
+  var JSEvents_requestFullscreen = (target, strategy) => {
+      // EMSCRIPTEN_FULLSCREEN_SCALE_DEFAULT + EMSCRIPTEN_FULLSCREEN_CANVAS_SCALE_NONE is a mode where no extra logic is performed to the DOM elements.
+      if (strategy.scaleMode != 0 || strategy.canvasResolutionScaleMode != 0) {
+        JSEvents_resizeCanvasForFullscreen(target, strategy);
+      }
+  
+      if (target.requestFullscreen) {
+        target.requestFullscreen();
+      } else if (target.webkitRequestFullscreen) {
+        target.webkitRequestFullscreen(Element.ALLOW_KEYBOARD_INPUT);
+      } else {
+        return JSEvents.fullscreenEnabled() ? -3 : -1;
+      }
+  
+      currentFullscreenStrategy = strategy;
+  
+      if (strategy.canvasResizedCallback) {
+        if (strategy.canvasResizedCallbackTargetThread) __emscripten_run_callback_on_thread(strategy.canvasResizedCallbackTargetThread, strategy.canvasResizedCallback, 37, 0, strategy.canvasResizedCallbackUserData);
+        else
+        getWasmTableEntry(strategy.canvasResizedCallback)(37, 0, strategy.canvasResizedCallbackUserData);
+      }
+  
+      return 0;
+    };
+  
+  var doRequestFullscreen = (target, strategy) => {
+      if (!JSEvents.fullscreenEnabled()) return -1;
+      target = findEventTarget(target);
+      if (!target) return -4;
+  
+      if (!target.requestFullscreen
+        && !target.webkitRequestFullscreen
+        ) {
+        return -3;
+      }
+  
+      // Queue this function call if we're not currently in an event handler and
+      // the user saw it appropriate to do so.
+      if (!JSEvents.canPerformEventHandlerRequests()) {
+        if (strategy.deferUntilInEventHandler) {
+          JSEvents.deferCall(JSEvents_requestFullscreen, 1 /* priority over pointer lock */, [target, strategy]);
+          return 1;
+        }
+        return -2;
+      }
+  
+      return JSEvents_requestFullscreen(target, strategy);
+    };
+  
+  
+  function _emscripten_request_fullscreen(target, deferUntilInEventHandler) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(34, 0, 1, target, deferUntilInEventHandler);
+  
+      var strategy = {
+        // These options perform no added logic, but just bare request fullscreen.
+        scaleMode: 0,
+        canvasResolutionScaleMode: 0,
+        filteringMode: 0,
+        deferUntilInEventHandler,
+        canvasResizedCallbackTargetThread: 2
+      };
+      return doRequestFullscreen(target, strategy);
+    
+  }
+  
+
+  var requestPointerLock = (target) => {
+      if (target.requestPointerLock) {
+        target.requestPointerLock();
+      } else {
+        // document.body is known to accept pointer lock, so use that to differentiate if the user passed a bad element,
+        // or if the whole browser just doesn't support the feature.
+        if (document.body.requestPointerLock) {
+          return -3;
+        }
+        return -1;
+      }
+      return 0;
+    };
+  
+  
+  
+  
+  function _emscripten_request_pointerlock(target, deferUntilInEventHandler) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(37, 0, 1, target, deferUntilInEventHandler);
+  
+      target = findEventTarget(target);
+      if (!target) return -4;
+      if (!target.requestPointerLock) {
+        return -1;
+      }
+  
+      // Queue this function call if we're not currently in an event handler and
+      // the user saw it appropriate to do so.
+      if (!JSEvents.canPerformEventHandlerRequests()) {
+        if (deferUntilInEventHandler) {
+          JSEvents.deferCall(requestPointerLock, 2 /* priority below fullscreen */, [target]);
+          return 1;
+        }
+        return -2;
+      }
+  
+      return requestPointerLock(target);
+    
+  }
+  
+
   var abortOnCannotGrowMemory = (requestedSize) => {
       abort(`Cannot enlarge memory arrays to size ${requestedSize} bytes (OOM). Either (1) compile with -sINITIAL_MEMORY=X with X higher than the current value ${HEAP8.length}, (2) compile with -sALLOW_MEMORY_GROWTH which allows increasing the size at runtime, or (3) if you want malloc to return NULL (0) instead of this abort, compile with -sABORTING_MALLOC=0`);
     };
@@ -6620,6 +7136,57 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
       requestedSize >>>= 0;
       abortOnCannotGrowMemory(requestedSize);
     };
+
+  
+  
+  
+  
+  var registerFocusEventCallback = (target, userData, useCapture, callbackfunc, eventTypeId, eventTypeString, targetThread) => {
+      targetThread = JSEvents.getTargetThreadForEventCallback(targetThread);
+      var eventSize = 256;
+      JSEvents.focusEvent ||= _malloc(eventSize);
+  
+      var focusEventHandlerFunc = (e) => {
+        var nodeName = JSEvents.getNodeNameForTarget(e.target);
+        var id = e.target.id ? e.target.id : '';
+  
+        var focusEvent = JSEvents.focusEvent;
+        stringToUTF8(nodeName, focusEvent + 0, 128);
+        stringToUTF8(id, focusEvent + 128, 128);
+  
+        if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, focusEvent, eventSize, userData);
+        else
+        if (getWasmTableEntry(callbackfunc)(eventTypeId, focusEvent, userData)) e.preventDefault();
+      };
+  
+      var eventHandler = {
+        target: findEventTarget(target),
+        eventTypeString,
+        eventTypeId,
+        userData,
+        callbackfunc,
+        handlerFunc: focusEventHandlerFunc,
+        useCapture
+      };
+      return JSEvents.registerOrRemoveHandler(eventHandler);
+    };
+  
+  
+  function _emscripten_set_blur_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(38, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+  return registerFocusEventCallback(target, userData, useCapture, callbackfunc, 12, "blur", targetThread)
+  }
+  
+
+  
+  
+  function _emscripten_set_focus_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(39, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+  return registerFocusEventCallback(target, userData, useCapture, callbackfunc, 13, "focus", targetThread)
+  }
+  
 
   
   
@@ -6684,7 +7251,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _emscripten_set_fullscreenchange_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(22, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+    return proxyToMainThread(40, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
   
       if (!JSEvents.fullscreenEnabled()) return -1;
       target = findEventTarget(target);
@@ -6763,7 +7330,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _emscripten_sample_gamepad_data() {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(24, 0, 1);
+    return proxyToMainThread(42, 0, 1);
   
       try {
         if (navigator.getGamepads) return (JSEvents.lastGamepadState = navigator.getGamepads())
@@ -6780,7 +7347,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _emscripten_set_gamepadconnected_callback_on_thread(userData, useCapture, callbackfunc, targetThread) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(23, 0, 1, userData, useCapture, callbackfunc, targetThread);
+    return proxyToMainThread(41, 0, 1, userData, useCapture, callbackfunc, targetThread);
   
       if (_emscripten_sample_gamepad_data()) return -1;
       return registerGamepadEventCallback(2, userData, useCapture, callbackfunc, 26, "gamepadconnected", targetThread);
@@ -6793,7 +7360,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _emscripten_set_gamepaddisconnected_callback_on_thread(userData, useCapture, callbackfunc, targetThread) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(25, 0, 1, userData, useCapture, callbackfunc, targetThread);
+    return proxyToMainThread(43, 0, 1, userData, useCapture, callbackfunc, targetThread);
   
       if (_emscripten_sample_gamepad_data()) return -1;
       return registerGamepadEventCallback(2, userData, useCapture, callbackfunc, 27, "gamepaddisconnected", targetThread);
@@ -6802,7 +7369,6 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
 
   
-  var getBoundingClientRect = (e) => specialHTMLTargets.indexOf(e) < 0 ? e.getBoundingClientRect() : {'left':0,'top':0};
   var fillMouseEventData = (eventStruct, e, target) => {
       assert(eventStruct % 4 == 0);
       HEAPF64[((eventStruct)>>3)] = e.timeStamp;
@@ -6860,9 +7426,36 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
     };
   
   
+  function _emscripten_set_mousedown_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(44, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+  return registerMouseEventCallback(target, userData, useCapture, callbackfunc, 5, "mousedown", targetThread)
+  }
+  
+
+  
+  
+  function _emscripten_set_mouseenter_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(45, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+  return registerMouseEventCallback(target, userData, useCapture, callbackfunc, 33, "mouseenter", targetThread)
+  }
+  
+
+  
+  
+  function _emscripten_set_mouseleave_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(46, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+  return registerMouseEventCallback(target, userData, useCapture, callbackfunc, 34, "mouseleave", targetThread)
+  }
+  
+
+  
+  
   function _emscripten_set_mousemove_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(26, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+    return proxyToMainThread(47, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
   return registerMouseEventCallback(target, userData, useCapture, callbackfunc, 8, "mousemove", targetThread)
   }
   
@@ -6871,7 +7464,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _emscripten_set_mouseup_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(27, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+    return proxyToMainThread(48, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
   return registerMouseEventCallback(target, userData, useCapture, callbackfunc, 6, "mouseup", targetThread)
   }
   
@@ -6921,7 +7514,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _emscripten_set_pointerlockchange_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(28, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+    return proxyToMainThread(49, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
   
       if (!document.body?.requestPointerLock) {
         return -1;
@@ -6960,7 +7553,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _emscripten_set_pointerlockerror_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(29, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+    return proxyToMainThread(50, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
   
       if (!document.body?.requestPointerLock) {
         return -1;
@@ -7060,7 +7653,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _emscripten_set_touchcancel_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(30, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+    return proxyToMainThread(51, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
   return registerTouchEventCallback(target, userData, useCapture, callbackfunc, 25, "touchcancel", targetThread)
   }
   
@@ -7069,7 +7662,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _emscripten_set_touchend_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(31, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+    return proxyToMainThread(52, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
   return registerTouchEventCallback(target, userData, useCapture, callbackfunc, 23, "touchend", targetThread)
   }
   
@@ -7078,7 +7671,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _emscripten_set_touchmove_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(32, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+    return proxyToMainThread(53, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
   return registerTouchEventCallback(target, userData, useCapture, callbackfunc, 24, "touchmove", targetThread)
   }
   
@@ -7087,8 +7680,59 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _emscripten_set_touchstart_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(33, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+    return proxyToMainThread(54, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
   return registerTouchEventCallback(target, userData, useCapture, callbackfunc, 22, "touchstart", targetThread)
+  }
+  
+
+  
+  
+  
+  var registerWheelEventCallback = (target, userData, useCapture, callbackfunc, eventTypeId, eventTypeString, targetThread) => {
+      targetThread = JSEvents.getTargetThreadForEventCallback(targetThread);
+      var eventSize = 96;
+      JSEvents.wheelEvent ||= _malloc(eventSize)
+  
+      // The DOM Level 3 events spec event 'wheel'
+      var wheelHandlerFunc = (e) => {
+        var wheelEvent = JSEvents.wheelEvent;
+        fillMouseEventData(wheelEvent, e, target);
+        HEAPF64[(((wheelEvent)+(64))>>3)] = e["deltaX"];
+        HEAPF64[(((wheelEvent)+(72))>>3)] = e["deltaY"];
+        HEAPF64[(((wheelEvent)+(80))>>3)] = e["deltaZ"];
+        HEAP32[(((wheelEvent)+(88))>>2)] = e["deltaMode"];
+        if (targetThread) __emscripten_run_callback_on_thread(targetThread, callbackfunc, eventTypeId, wheelEvent, eventSize, userData);
+        else
+        if (getWasmTableEntry(callbackfunc)(eventTypeId, wheelEvent, userData)) e.preventDefault();
+      };
+  
+      var eventHandler = {
+        target,
+        allowsDeferredCalls: true,
+        eventTypeString,
+        eventTypeId,
+        userData,
+        callbackfunc,
+        handlerFunc: wheelHandlerFunc,
+        useCapture
+      };
+      return JSEvents.registerOrRemoveHandler(eventHandler);
+    };
+  
+  
+  
+  function _emscripten_set_wheel_callback_on_thread(target, userData, useCapture, callbackfunc, targetThread) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(55, 0, 1, target, userData, useCapture, callbackfunc, targetThread);
+  
+      target = findEventTarget(target);
+      if (!target) return -4;
+      if (typeof target.onwheel != 'undefined') {
+        return registerWheelEventCallback(target, userData, useCapture, callbackfunc, 9, "wheel", targetThread);
+      } else {
+        return -1;
+      }
+    
   }
   
 
@@ -7613,6 +8257,55 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
     return fetch;
   }
 
+  
+  var webglPowerPreferences = ["default","low-power","high-performance"];
+  
+  
+  var _emscripten_webgl_do_create_context = (target, attributes) => {
+      assert(attributes);
+      var attr32 = ((attributes)>>2);
+      var powerPreference = HEAP32[attr32 + (8>>2)];
+      var contextAttributes = {
+        'alpha': !!HEAP8[attributes + 0],
+        'depth': !!HEAP8[attributes + 1],
+        'stencil': !!HEAP8[attributes + 2],
+        'antialias': !!HEAP8[attributes + 3],
+        'premultipliedAlpha': !!HEAP8[attributes + 4],
+        'preserveDrawingBuffer': !!HEAP8[attributes + 5],
+        'powerPreference': webglPowerPreferences[powerPreference],
+        'failIfMajorPerformanceCaveat': !!HEAP8[attributes + 12],
+        // The following are not predefined WebGL context attributes in the WebGL specification, so the property names can be minified by Closure.
+        majorVersion: HEAP32[attr32 + (16>>2)],
+        minorVersion: HEAP32[attr32 + (20>>2)],
+        enableExtensionsByDefault: HEAP8[attributes + 24],
+        explicitSwapControl: HEAP8[attributes + 25],
+        proxyContextToMainThread: HEAP32[attr32 + (28>>2)],
+        renderViaOffscreenBackBuffer: HEAP8[attributes + 32]
+      };
+  
+      //  TODO: Make these into hard errors at some point in the future
+      if (contextAttributes.majorVersion !== 1 && contextAttributes.majorVersion !== 2) {
+        err(`Invalid WebGL version requested: ${contextAttributes.majorVersion}`);
+      }
+      if (contextAttributes.majorVersion !== 2) {
+        err('WebGL 1 requested but only WebGL 2 is supported (MIN_WEBGL_VERSION is 2)');
+      }
+  
+      var canvas = findCanvasEventTarget(target);
+  
+      if (!canvas) {
+        return 0;
+      }
+  
+      if (contextAttributes.explicitSwapControl) {
+        return 0;
+      }
+  
+      var contextHandle = GL.createContext(canvas, contextAttributes);
+      return contextHandle;
+    };
+  var _emscripten_webgl_create_context = _emscripten_webgl_do_create_context;
+
   var _emscripten_webgl_destroy_context = (contextHandle) => {
       if (GL.currentContext == contextHandle) GL.currentContext = 0;
       GL.deleteContext(contextHandle);
@@ -7645,14 +8338,6 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   
   
-  
-  
-  var stringToUTF8OnStack = (str) => {
-      var size = lengthBytesUTF8(str) + 1;
-      var ret = stackAlloc(size);
-      stringToUTF8(str, ret, size);
-      return ret;
-    };
   
   
   
@@ -8709,7 +9394,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _environ_get(__environ, environ_buf) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(34, 0, 1, __environ, environ_buf);
+    return proxyToMainThread(56, 0, 1, __environ, environ_buf);
   
       var bufSize = 0;
       var envp = 0;
@@ -8729,7 +9414,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _environ_sizes_get(penviron_count, penviron_buf_size) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(35, 0, 1, penviron_count, penviron_buf_size);
+    return proxyToMainThread(57, 0, 1, penviron_count, penviron_buf_size);
   
       var strings = getEnvStrings();
       HEAPU32[((penviron_count)>>2)] = strings.length;
@@ -8748,7 +9433,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _fd_close(fd) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(36, 0, 1, fd);
+    return proxyToMainThread(58, 0, 1, fd);
   
   try {
   
@@ -8767,7 +9452,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _fd_fdstat_get(fd, pbuf) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(37, 0, 1, fd, pbuf);
+    return proxyToMainThread(59, 0, 1, fd, pbuf);
   
   try {
   
@@ -8816,9 +9501,36 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   
   
+  
+  function _fd_pread(fd, iov, iovcnt, offset, pnum) {
+  if (ENVIRONMENT_IS_PTHREAD)
+    return proxyToMainThread(60, 0, 1, fd, iov, iovcnt, offset, pnum);
+  
+    offset = bigintToI53Checked(offset);
+  
+  
+  try {
+  
+      if (isNaN(offset)) return 22;
+      var stream = SYSCALLS.getStreamFromFD(fd)
+      var num = doReadv(stream, iov, iovcnt, offset);
+      HEAPU32[((pnum)>>2)] = num;
+      return 0;
+    } catch (e) {
+    if (typeof FS == 'undefined' || !(e.name === 'ErrnoError')) throw e;
+    return e.errno;
+  }
+  ;
+  
+  }
+  
+
+  
+  
+  
   function _fd_read(fd, iov, iovcnt, pnum) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(38, 0, 1, fd, iov, iovcnt, pnum);
+    return proxyToMainThread(61, 0, 1, fd, iov, iovcnt, pnum);
   
   try {
   
@@ -8839,7 +9551,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _fd_seek(fd, offset, whence, newOffset) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(39, 0, 1, fd, offset, whence, newOffset);
+    return proxyToMainThread(62, 0, 1, fd, offset, whence, newOffset);
   
     offset = bigintToI53Checked(offset);
   
@@ -8886,7 +9598,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
   function _fd_write(fd, iov, iovcnt, pnum) {
   if (ENVIRONMENT_IS_PTHREAD)
-    return proxyToMainThread(40, 0, 1, fd, iov, iovcnt, pnum);
+    return proxyToMainThread(63, 0, 1, fd, iov, iovcnt, pnum);
   
   try {
   
@@ -9503,6 +10215,7 @@ if (Module['wasmBinary']) wasmBinary = Module['wasmBinary'];
   'convertI32PairToI53Checked',
   'convertU32PairToI53',
   'getTempRet0',
+  'setTempRet0',
   'growMemory',
   'withStackSave',
   'inetPton4',
@@ -9543,9 +10256,7 @@ if (Module['wasmBinary']) wasmBinary = Module['wasmBinary'];
   'lengthBytesUTF32',
   'writeArrayToMemory',
   'registerKeyEventCallback',
-  'registerWheelEventCallback',
   'registerUiEventCallback',
-  'registerFocusEventCallback',
   'fillDeviceOrientationEventData',
   'registerDeviceOrientationEventCallback',
   'fillDeviceMotionEventData',
@@ -9553,26 +10264,14 @@ if (Module['wasmBinary']) wasmBinary = Module['wasmBinary'];
   'screenOrientation',
   'fillOrientationChangeEventData',
   'registerOrientationChangeEventCallback',
-  'JSEvents_requestFullscreen',
-  'JSEvents_resizeCanvasForFullscreen',
-  'registerRestoreOldStyle',
   'hideEverythingExceptGivenElement',
   'restoreHiddenElements',
-  'setLetterbox',
   'softFullscreenResizeWebGLRenderTarget',
-  'doRequestFullscreen',
-  'requestPointerLock',
   'fillVisibilityChangeEventData',
   'registerVisibilityChangeEventCallback',
   'registerBeforeUnloadEventCallback',
   'fillBatteryEventData',
   'registerBatteryEventCallback',
-  'setCanvasElementSizeCallingThread',
-  'setCanvasElementSizeMainThread',
-  'setCanvasElementSize',
-  'getCanvasSizeCallingThread',
-  'getCanvasSizeMainThread',
-  'getCanvasElementSize',
   'getCallstack',
   'convertPCtoSourceLocation',
   'wasiRightsToMuslOFlags',
@@ -9652,7 +10351,6 @@ missingLibrarySymbols.forEach(missingLibrarySymbol)
   'stackSave',
   'stackRestore',
   'stackAlloc',
-  'setTempRet0',
   'createNamedFunction',
   'ptrToString',
   'zeroMemory',
@@ -9709,16 +10407,30 @@ missingLibrarySymbols.forEach(missingLibrarySymbol)
   'getBoundingClientRect',
   'fillMouseEventData',
   'registerMouseEventCallback',
+  'registerWheelEventCallback',
+  'registerFocusEventCallback',
   'fillFullscreenChangeEventData',
   'registerFullscreenChangeEventCallback',
+  'JSEvents_requestFullscreen',
+  'JSEvents_resizeCanvasForFullscreen',
+  'registerRestoreOldStyle',
+  'setLetterbox',
   'currentFullscreenStrategy',
   'restoreOldWindowedStyle',
+  'doRequestFullscreen',
   'fillPointerlockChangeEventData',
   'registerPointerlockChangeEventCallback',
   'registerPointerlockErrorEventCallback',
+  'requestPointerLock',
   'registerTouchEventCallback',
   'fillGamepadEventData',
   'registerGamepadEventCallback',
+  'setCanvasElementSizeCallingThread',
+  'setCanvasElementSizeMainThread',
+  'setCanvasElementSize',
+  'getCanvasSizeCallingThread',
+  'getCanvasSizeMainThread',
+  'getCanvasElementSize',
   'jsStackTrace',
   'UNWIND_CACHE',
   'ExitStatus',
@@ -9734,14 +10446,9 @@ missingLibrarySymbols.forEach(missingLibrarySymbol)
   'registerPreMainLoop',
   'promiseMap',
   'uncaughtExceptionCount',
-  'exceptionLast',
   'exceptionCaught',
   'ExceptionInfo',
   'findMatchingCatch',
-  'getExceptionMessageCommon',
-  'incrementExceptionRefcount',
-  'decrementExceptionRefcount',
-  'getExceptionMessage',
   'Browser',
   'requestFullscreen',
   'requestFullScreen',
@@ -9959,15 +10666,36 @@ var proxiedFunctionTable = [
   _emglfw3c_destroy,
   _emglfw3c_get_fullscreen_window,
   _emglfw3c_get_pointer_lock_window,
+  _emglfw3c_init,
+  _emglfw3c_is_any_element_focused,
+  _emglfw3c_is_runtime_platform_apple,
+  _emglfw3c_set_clipboard_string,
+  _emglfw3c_set_title,
   _emglfw3w_change_focus,
   _emglfw3w_destroy,
+  _emglfw3w_get_computed_opacity,
+  _emglfw3w_get_computed_visibility,
+  _emglfw3w_get_position,
+  _emglfw3w_init,
+  _emglfw3w_on_created,
   _emglfw3w_set_size,
   _emglfw3w_set_standard_cursor,
+  _emglfw3w_set_visibility,
+  _emscripten_get_device_pixel_ratio,
   _emscripten_html5_remove_event_listener,
+  _emscripten_request_fullscreen,
+  getCanvasSizeMainThread,
+  setCanvasElementSizeMainThread,
+  _emscripten_request_pointerlock,
+  _emscripten_set_blur_callback_on_thread,
+  _emscripten_set_focus_callback_on_thread,
   _emscripten_set_fullscreenchange_callback_on_thread,
   _emscripten_set_gamepadconnected_callback_on_thread,
   _emscripten_sample_gamepad_data,
   _emscripten_set_gamepaddisconnected_callback_on_thread,
+  _emscripten_set_mousedown_callback_on_thread,
+  _emscripten_set_mouseenter_callback_on_thread,
+  _emscripten_set_mouseleave_callback_on_thread,
   _emscripten_set_mousemove_callback_on_thread,
   _emscripten_set_mouseup_callback_on_thread,
   _emscripten_set_pointerlockchange_callback_on_thread,
@@ -9976,10 +10704,12 @@ var proxiedFunctionTable = [
   _emscripten_set_touchend_callback_on_thread,
   _emscripten_set_touchmove_callback_on_thread,
   _emscripten_set_touchstart_callback_on_thread,
+  _emscripten_set_wheel_callback_on_thread,
   _environ_get,
   _environ_sizes_get,
   _fd_close,
   _fd_fdstat_get,
+  _fd_pread,
   _fd_read,
   _fd_seek,
   _fd_write
@@ -10051,7 +10781,6 @@ var __emscripten_thread_exit = makeInvalidEarlyAccess('__emscripten_thread_exit'
 var __emscripten_check_mailbox = makeInvalidEarlyAccess('__emscripten_check_mailbox');
 var _memalign = makeInvalidEarlyAccess('_memalign');
 var _setThrew = makeInvalidEarlyAccess('_setThrew');
-var __emscripten_tempret_set = makeInvalidEarlyAccess('__emscripten_tempret_set');
 var _emscripten_stack_init = makeInvalidEarlyAccess('_emscripten_stack_init');
 var _emscripten_stack_set_limits = makeInvalidEarlyAccess('_emscripten_stack_set_limits');
 var _emscripten_stack_get_free = makeInvalidEarlyAccess('_emscripten_stack_get_free');
@@ -10059,9 +10788,6 @@ var __emscripten_stack_restore = makeInvalidEarlyAccess('__emscripten_stack_rest
 var __emscripten_stack_alloc = makeInvalidEarlyAccess('__emscripten_stack_alloc');
 var _emscripten_stack_get_current = makeInvalidEarlyAccess('_emscripten_stack_get_current');
 var ___cxa_decrement_exception_refcount = makeInvalidEarlyAccess('___cxa_decrement_exception_refcount');
-var ___cxa_increment_exception_refcount = makeInvalidEarlyAccess('___cxa_increment_exception_refcount');
-var ___get_exception_message = makeInvalidEarlyAccess('___get_exception_message');
-var ___cxa_can_catch = makeInvalidEarlyAccess('___cxa_can_catch');
 var ___cxa_get_exception_ptr = makeInvalidEarlyAccess('___cxa_get_exception_ptr');
 var __indirect_function_table = makeInvalidEarlyAccess('__indirect_function_table');
 var wasmTable = makeInvalidEarlyAccess('wasmTable');
@@ -10120,7 +10846,6 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['_emscripten_check_mailbox'] != 'undefined', 'missing Wasm export: _emscripten_check_mailbox');
   assert(typeof wasmExports['memalign'] != 'undefined', 'missing Wasm export: memalign');
   assert(typeof wasmExports['setThrew'] != 'undefined', 'missing Wasm export: setThrew');
-  assert(typeof wasmExports['_emscripten_tempret_set'] != 'undefined', 'missing Wasm export: _emscripten_tempret_set');
   assert(typeof wasmExports['emscripten_stack_init'] != 'undefined', 'missing Wasm export: emscripten_stack_init');
   assert(typeof wasmExports['emscripten_stack_set_limits'] != 'undefined', 'missing Wasm export: emscripten_stack_set_limits');
   assert(typeof wasmExports['emscripten_stack_get_free'] != 'undefined', 'missing Wasm export: emscripten_stack_get_free');
@@ -10128,9 +10853,6 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['_emscripten_stack_alloc'] != 'undefined', 'missing Wasm export: _emscripten_stack_alloc');
   assert(typeof wasmExports['emscripten_stack_get_current'] != 'undefined', 'missing Wasm export: emscripten_stack_get_current');
   assert(typeof wasmExports['__cxa_decrement_exception_refcount'] != 'undefined', 'missing Wasm export: __cxa_decrement_exception_refcount');
-  assert(typeof wasmExports['__cxa_increment_exception_refcount'] != 'undefined', 'missing Wasm export: __cxa_increment_exception_refcount');
-  assert(typeof wasmExports['__get_exception_message'] != 'undefined', 'missing Wasm export: __get_exception_message');
-  assert(typeof wasmExports['__cxa_can_catch'] != 'undefined', 'missing Wasm export: __cxa_can_catch');
   assert(typeof wasmExports['__cxa_get_exception_ptr'] != 'undefined', 'missing Wasm export: __cxa_get_exception_ptr');
   assert(typeof wasmExports['__indirect_function_table'] != 'undefined', 'missing Wasm export: __indirect_function_table');
   _main = Module['_main'] = createExportWrapper('__main_argc_argv', 2);
@@ -10186,7 +10908,6 @@ function assignWasmExports(wasmExports) {
   __emscripten_check_mailbox = createExportWrapper('_emscripten_check_mailbox', 0);
   _memalign = createExportWrapper('memalign', 2);
   _setThrew = createExportWrapper('setThrew', 2);
-  __emscripten_tempret_set = createExportWrapper('_emscripten_tempret_set', 1);
   _emscripten_stack_init = wasmExports['emscripten_stack_init'];
   _emscripten_stack_set_limits = wasmExports['emscripten_stack_set_limits'];
   _emscripten_stack_get_free = wasmExports['emscripten_stack_get_free'];
@@ -10194,9 +10915,6 @@ function assignWasmExports(wasmExports) {
   __emscripten_stack_alloc = wasmExports['_emscripten_stack_alloc'];
   _emscripten_stack_get_current = wasmExports['emscripten_stack_get_current'];
   ___cxa_decrement_exception_refcount = createExportWrapper('__cxa_decrement_exception_refcount', 1);
-  ___cxa_increment_exception_refcount = createExportWrapper('__cxa_increment_exception_refcount', 1);
-  ___get_exception_message = createExportWrapper('__get_exception_message', 3);
-  ___cxa_can_catch = createExportWrapper('__cxa_can_catch', 3);
   ___cxa_get_exception_ptr = createExportWrapper('__cxa_get_exception_ptr', 1);
   __indirect_function_table = wasmTable = wasmExports['__indirect_function_table'];
 }
@@ -10220,8 +10938,6 @@ function assignWasmExports(wasmExports) {
     __cxa_rethrow: ___cxa_rethrow,
     /** @export */
     __cxa_throw: ___cxa_throw,
-    /** @export */
-    __cxa_uncaught_exceptions: ___cxa_uncaught_exceptions,
     /** @export */
     __pthread_create_js: ___pthread_create_js,
     /** @export */
@@ -10259,6 +10975,8 @@ function assignWasmExports(wasmExports) {
     /** @export */
     _emscripten_thread_set_strongref: __emscripten_thread_set_strongref,
     /** @export */
+    _emscripten_throw_longjmp: __emscripten_throw_longjmp,
+    /** @export */
     _localtime_js: __localtime_js,
     /** @export */
     _mmap_js: __mmap_js,
@@ -10275,13 +10993,35 @@ function assignWasmExports(wasmExports) {
     /** @export */
     emglfw3c_get_pointer_lock_window: _emglfw3c_get_pointer_lock_window,
     /** @export */
+    emglfw3c_init: _emglfw3c_init,
+    /** @export */
+    emglfw3c_is_any_element_focused: _emglfw3c_is_any_element_focused,
+    /** @export */
+    emglfw3c_is_runtime_platform_apple: _emglfw3c_is_runtime_platform_apple,
+    /** @export */
+    emglfw3c_set_clipboard_string: _emglfw3c_set_clipboard_string,
+    /** @export */
+    emglfw3c_set_title: _emglfw3c_set_title,
+    /** @export */
     emglfw3w_change_focus: _emglfw3w_change_focus,
     /** @export */
     emglfw3w_destroy: _emglfw3w_destroy,
     /** @export */
+    emglfw3w_get_computed_opacity: _emglfw3w_get_computed_opacity,
+    /** @export */
+    emglfw3w_get_computed_visibility: _emglfw3w_get_computed_visibility,
+    /** @export */
+    emglfw3w_get_position: _emglfw3w_get_position,
+    /** @export */
+    emglfw3w_init: _emglfw3w_init,
+    /** @export */
+    emglfw3w_on_created: _emglfw3w_on_created,
+    /** @export */
     emglfw3w_set_size: _emglfw3w_set_size,
     /** @export */
     emglfw3w_set_standard_cursor: _emglfw3w_set_standard_cursor,
+    /** @export */
+    emglfw3w_set_visibility: _emglfw3w_set_visibility,
     /** @export */
     emscripten_check_blocking_allowed: _emscripten_check_blocking_allowed,
     /** @export */
@@ -10290,6 +11030,8 @@ function assignWasmExports(wasmExports) {
     emscripten_exit_with_live_runtime: _emscripten_exit_with_live_runtime,
     /** @export */
     emscripten_fetch_free: _emscripten_fetch_free,
+    /** @export */
+    emscripten_get_device_pixel_ratio: _emscripten_get_device_pixel_ratio,
     /** @export */
     emscripten_get_heap_max: _emscripten_get_heap_max,
     /** @export */
@@ -10303,13 +11045,27 @@ function assignWasmExports(wasmExports) {
     /** @export */
     emscripten_pc_get_function: _emscripten_pc_get_function,
     /** @export */
+    emscripten_request_fullscreen: _emscripten_request_fullscreen,
+    /** @export */
+    emscripten_request_pointerlock: _emscripten_request_pointerlock,
+    /** @export */
     emscripten_resize_heap: _emscripten_resize_heap,
+    /** @export */
+    emscripten_set_blur_callback_on_thread: _emscripten_set_blur_callback_on_thread,
+    /** @export */
+    emscripten_set_focus_callback_on_thread: _emscripten_set_focus_callback_on_thread,
     /** @export */
     emscripten_set_fullscreenchange_callback_on_thread: _emscripten_set_fullscreenchange_callback_on_thread,
     /** @export */
     emscripten_set_gamepadconnected_callback_on_thread: _emscripten_set_gamepadconnected_callback_on_thread,
     /** @export */
     emscripten_set_gamepaddisconnected_callback_on_thread: _emscripten_set_gamepaddisconnected_callback_on_thread,
+    /** @export */
+    emscripten_set_mousedown_callback_on_thread: _emscripten_set_mousedown_callback_on_thread,
+    /** @export */
+    emscripten_set_mouseenter_callback_on_thread: _emscripten_set_mouseenter_callback_on_thread,
+    /** @export */
+    emscripten_set_mouseleave_callback_on_thread: _emscripten_set_mouseleave_callback_on_thread,
     /** @export */
     emscripten_set_mousemove_callback_on_thread: _emscripten_set_mousemove_callback_on_thread,
     /** @export */
@@ -10327,6 +11083,8 @@ function assignWasmExports(wasmExports) {
     /** @export */
     emscripten_set_touchstart_callback_on_thread: _emscripten_set_touchstart_callback_on_thread,
     /** @export */
+    emscripten_set_wheel_callback_on_thread: _emscripten_set_wheel_callback_on_thread,
+    /** @export */
     emscripten_sleep: _emscripten_sleep,
     /** @export */
     emscripten_stack_snapshot: _emscripten_stack_snapshot,
@@ -10334,6 +11092,8 @@ function assignWasmExports(wasmExports) {
     emscripten_stack_unwind_buffer: _emscripten_stack_unwind_buffer,
     /** @export */
     emscripten_start_fetch: _emscripten_start_fetch,
+    /** @export */
+    emscripten_webgl_create_context: _emscripten_webgl_create_context,
     /** @export */
     emscripten_webgl_destroy_context: _emscripten_webgl_destroy_context,
     /** @export */
@@ -10367,17 +11127,13 @@ function assignWasmExports(wasmExports) {
     /** @export */
     fd_fdstat_get: _fd_fdstat_get,
     /** @export */
+    fd_pread: _fd_pread,
+    /** @export */
     fd_read: _fd_read,
     /** @export */
     fd_seek: _fd_seek,
     /** @export */
     fd_write: _fd_write,
-    /** @export */
-    invoke_diii,
-    /** @export */
-    invoke_fiii,
-    /** @export */
-    invoke_i,
     /** @export */
     invoke_ii,
     /** @export */
@@ -10389,29 +11145,15 @@ function assignWasmExports(wasmExports) {
     /** @export */
     invoke_iiiii,
     /** @export */
-    invoke_iiiiid,
-    /** @export */
     invoke_iiiiii,
     /** @export */
     invoke_iiiiiii,
-    /** @export */
-    invoke_iiiiiiii,
     /** @export */
     invoke_iiiiiiiii,
     /** @export */
     invoke_iiiiiiiiii,
     /** @export */
-    invoke_iiiiiiiiiii,
-    /** @export */
-    invoke_iiiiiiiiiiii,
-    /** @export */
-    invoke_iiiiiiiiiiiii,
-    /** @export */
-    invoke_iiiiij,
-    /** @export */
     invoke_iij,
-    /** @export */
-    invoke_jiiii,
     /** @export */
     invoke_v,
     /** @export */
@@ -10421,21 +11163,11 @@ function assignWasmExports(wasmExports) {
     /** @export */
     invoke_viii,
     /** @export */
-    invoke_viiidi,
-    /** @export */
-    invoke_viiifi,
-    /** @export */
     invoke_viiii,
     /** @export */
     invoke_viiiii,
     /** @export */
     invoke_viiiiii,
-    /** @export */
-    invoke_viiiiiii,
-    /** @export */
-    invoke_viiiiiiiiii,
-    /** @export */
-    invoke_viiiiiiiiiiiiiii,
     /** @export */
     invoke_vij,
     /** @export */
@@ -10680,172 +11412,6 @@ function invoke_iiiiiii(index,a1,a2,a3,a4,a5,a6) {
   var sp = stackSave();
   try {
     return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viiifi(index,a1,a2,a3,a4,a5) {
-  var sp = stackSave();
-  try {
-    getWasmTableEntry(index)(a1,a2,a3,a4,a5);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viiidi(index,a1,a2,a3,a4,a5) {
-  var sp = stackSave();
-  try {
-    getWasmTableEntry(index)(a1,a2,a3,a4,a5);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_iiiiij(index,a1,a2,a3,a4,a5) {
-  var sp = stackSave();
-  try {
-    return getWasmTableEntry(index)(a1,a2,a3,a4,a5);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_iiiiid(index,a1,a2,a3,a4,a5) {
-  var sp = stackSave();
-  try {
-    return getWasmTableEntry(index)(a1,a2,a3,a4,a5);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_iiiiiiii(index,a1,a2,a3,a4,a5,a6,a7) {
-  var sp = stackSave();
-  try {
-    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_iiiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10) {
-  var sp = stackSave();
-  try {
-    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_jiiii(index,a1,a2,a3,a4) {
-  var sp = stackSave();
-  try {
-    return getWasmTableEntry(index)(a1,a2,a3,a4);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-    return 0n;
-  }
-}
-
-function invoke_iiiiiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12) {
-  var sp = stackSave();
-  try {
-    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_fiii(index,a1,a2,a3) {
-  var sp = stackSave();
-  try {
-    return getWasmTableEntry(index)(a1,a2,a3);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_diii(index,a1,a2,a3) {
-  var sp = stackSave();
-  try {
-    return getWasmTableEntry(index)(a1,a2,a3);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_i(index) {
-  var sp = stackSave();
-  try {
-    return getWasmTableEntry(index)();
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viiiiiii(index,a1,a2,a3,a4,a5,a6,a7) {
-  var sp = stackSave();
-  try {
-    getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_iiiiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11) {
-  var sp = stackSave();
-  try {
-    return getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10) {
-  var sp = stackSave();
-  try {
-    getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10);
-  } catch(e) {
-    stackRestore(sp);
-    if (!(e instanceof EmscriptenEH)) throw e;
-    _setThrew(1, 0);
-  }
-}
-
-function invoke_viiiiiiiiiiiiiii(index,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15) {
-  var sp = stackSave();
-  try {
-    getWasmTableEntry(index)(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15);
   } catch(e) {
     stackRestore(sp);
     if (!(e instanceof EmscriptenEH)) throw e;
